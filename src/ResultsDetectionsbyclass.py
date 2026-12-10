@@ -12,12 +12,8 @@ import shutil
 import sys
 import csv
 
-# Importações dos modelos de detecção
-# YOLOV8 e FasterRCNN no topo (deps sempre presentes). Detr e mminference
-# sao lazy-importados dentro dos branches para nao exigir vision_transformers/mmdet
-# quando esses modelos nao forem usados.
-from Detectors.YOLOV8.DetectionsYolov8 import resultYOLO
-from Detectors.FasterRCNN.inference import ResultFaster
+# Todos os modelos são chamados por Detectors/predictors.py (imports sob demanda).
+from Detectors.predictors import predict
 # Constantes
 LIMIAR_THRESHOLD = 0.2
 IOU_THRESHOLD = 0.2
@@ -251,19 +247,7 @@ def generate_results(root, fold, model, model_name, save_imgs):
     
         frame = cv2.imread(image_path)
         result_list_classe = []
-        if model_name == "YOLOV8":
-            result = resultYOLO.result(frame, model,LIMIAR_THRESHOLD)
-        elif model_name == "Faster":
-            print(image_path)
-            result = ResultFaster.resultFaster(frame,model,LIMIAR_THRESHOLD)
-        elif model_name == "Detr":
-            from Detectors.Detr.inference_image_detect import resultDetr
-            print(image_path)
-            result =   resultDetr(fold,frame,LIMIAR_THRESHOLD)
-        else:
-            from Detectors.mminference.inference import runMMdetection
-            print(image_path)
-            result = runMMdetection(model,frame,LIMIAR_THRESHOLD)
+        result = predict(model_name, frame, model, fold, LIMIAR_THRESHOLD)['boxes']
         for cls in classes_dict:
             result_list = []
             for bbox in result:

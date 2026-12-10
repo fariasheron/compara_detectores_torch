@@ -14,11 +14,11 @@ import time
 #   python main.py --models Faster           -> só o Faster
 #   python main.py --models YOLOV8 Faster    -> os dois (ordem = ordem de treino)
 #
-# Valores aceitos: YOLOV8, Faster, Detr (os mesmos nomes que o if/elif de
-# train_model reconhece). Qualquer outro nome é rejeitado na hora, com uma
+# Valores aceitos: YOLOV8, Faster, Detr, YOLO26, RFDETR, FasterV2, MaskRCNN
+# (os mesmos nomes que o if/elif de train_model reconhece). Qualquer outro nome é rejeitado na hora, com uma
 # mensagem clara, em vez de travar depois com UnboundLocalError.
 # --------------------------------------------------------------------------- #
-MODELOS_VALIDOS = ['YOLOV8', 'Faster', 'Detr']
+MODELOS_VALIDOS = ['YOLOV8', 'Faster', 'Detr', 'YOLO26', 'RFDETR', 'FasterV2', 'MaskRCNN']
 
 
 def parse_args():
@@ -73,6 +73,21 @@ def train_model(model,fold,fold_dir,ROOT_DATA_DIR):
         from Detectors.Detr.runDetr import runDetr
         runDetr(fold,fold_dir,ROOT_DATA_DIR)
         model_path = os.path.join(fold_dir,model,'training','best_model.pth')
+
+    elif model == 'YOLO26':
+        from Detectors.YOLO26.run import runYOLO26
+        runYOLO26(fold, fold_dir, ROOT_DATA_DIR)
+        model_path = test_model(model, fold_dir)
+
+    elif model == 'RFDETR':
+        from Detectors.RFDETR.run import runRFDETR
+        runRFDETR(fold, fold_dir, ROOT_DATA_DIR)
+        model_path = test_model(model, fold_dir)
+
+    elif model in ('FasterV2', 'MaskRCNN'):
+        from Detectors.TorchvisionV2.run import runTorchvisionV2
+        runTorchvisionV2('faster' if model == 'FasterV2' else 'mask', fold, fold_dir)
+        model_path = test_model(model, fold_dir)
     return model_path
 # Função que server para selecionar os modelos que ja foram treinados
 def test_model(model,fold_dir):
@@ -82,13 +97,19 @@ def test_model(model,fold_dir):
         model_path = os.path.join(fold_dir,model,'best.pth')
     elif model == 'Detr':
         model_path = os.path.join(fold_dir,model,'training','best_model.pth')
+    elif model == 'YOLO26':
+        model_path = os.path.join(fold_dir, model, 'weights', 'best.pt')
+    elif model == 'RFDETR':
+        model_path = os.path.join(fold_dir, model, 'checkpoint_best_total.pth')
+    elif model in ('FasterV2', 'MaskRCNN'):
+        model_path = os.path.join(fold_dir, model, 'best.pth')
     else:
         model_path = os.path.join(fold_dir,model,'latest.pth')
     return model_path
 
 _args = parse_args()
 
-# YOLOV8, Faster, Detr
+# YOLOV8, Faster, Detr, YOLO26, RFDETR, FasterV2, MaskRCNN
 MODELS = ['YOLOV8', 'Faster'] #Variavel para selecionar os modelos (usada se --models não for passado)
 
 if _args.models is not None:
@@ -111,6 +132,9 @@ if GeraRult:
         os.makedirs('../results')
     print_to_file('ml,fold,mAP,mAP50,mAP75,MAE,RMSE,r,precision,recall,fscore','../results/results.csv','w')
     print_to_file('ml,fold,groundtruth,predicted,TP,FP,dif,fileName','../results/counting.csv','w')# Inicia o arquivo de Results
+    # results_segm.csv (mAP das máscaras) é criado com cabeçalho na primeira escrita
+    if os.path.exists('../results/results_segm.csv'):
+        os.remove('../results/results_segm.csv')
 
 if GeraResultByClass:
     if not os.path.exists('../results'):

@@ -12,12 +12,10 @@ import shutil
 import sys
 import csv
 
-# Importações dos modelos de detecção
-# YOLOV8 e FasterRCNN no topo (deps sempre presentes). Detr e mminference
-# sao lazy-importados dentro dos branches para nao exigir vision_transformers/mmdet
-# quando esses modelos nao forem usados.
-from Detectors.YOLOV8.DetectionsYolov8 import resultYOLO
-from Detectors.FasterRCNN.inference import ResultFaster
+# Todos os modelos são chamados por Detectors/predictors.py, que importa cada
+# um só quando ele é usado (assim um modelo não exige as dependências dos outros).
+from Detectors.predictors import predict, SEG_MODELS
+from Detectors.common.dataset_utils import ann_to_mask
 
 # Constantes
 LIMIAR_THRESHOLD = 0.2
@@ -85,7 +83,8 @@ def load_dataset(fold_path):
         image_info = {
             'image_id': image_id,
             'file_name': file_name,
-            'annotations': annotation_info
+            'annotations': annotation_info,
+            'raw_annotations': annotations,  # usado para gerar as máscaras de ground truth
         }
         image_info_list.append(image_info)
 
@@ -235,8 +234,12 @@ def compute_metrics(preds, targets, num_classes=1):
 
     return precision.item(), recall.item(), fscore.item()
 
-def generate_results(root, fold, model, model_name, save_imgs):
-    """Gera resultados para um modelo específico e salva as métricas."""
+def generate_results(root, fold, model, model_name, save_imgs, return_segm=False):
+    """Gera resultados para um modelo específico e salva as métricas.
+
+    Com return_segm=True devolve também um dicionário com o mAP das máscaras
+    (ou None, se o modelo não segmenta)."""
+    segm_metric = MeanAveragePrecision(iou_type='segm') if model_name in SEG_MODELS else None
     test_json_path = os.path.join(root, 'filesJSON', fold + '_test.json')
     annotations_path = os.path.join(root, 'train', '_annotations.coco.json')
 
@@ -256,20 +259,21 @@ def generate_results(root, fold, model, model_name, save_imgs):
 
         frame = cv2.imread(image_path)
 
-        if model_name == "YOLOV8":
-            result = resultYOLO.result(frame, model,LIMIAR_THRESHOLD)
-        elif model_name == "Faster":
-            print(image_path)
-            result = ResultFaster.resultFaster(frame,model,LIMIAR_THRESHOLD)
-        elif model_name == "Detr":
-            from Detectors.Detr.inference_image_detect import resultDetr
-            print(image_path)
-            result = resultDetr(fold,frame,LIMIAR_THRESHOLD)
-        else:
-            from Detectors.mminference.inference import runMMdetection
-            print(image_path)
-            result = runMMdetection(model,frame,LIMIAR_THRESHOLD)
+        saida = predict(model_name, frame, model, fold, LIMIAR_THRESHOLD)
+        result = saida['boxes']
         predictions[image['file_name']] = result
+
+        if segm_metric is not None:
+            h, w = frame.shape[:2]
+            gt_anns = image['raw_annotations']
+            gt_masks = np.stack([ann_to_mask(a, h, w) for a in gt_anns]) if gt_anns else np.zeros((0, h, w), bool)
+            pred_masks = saida['masks'] if saida['masks'] is not None else np.zeros((0, h, w), bool)
+            segm_metric.update(
+                [{'masks': torch.from_numpy(np.asarray(pred_masks, dtype=bool)),
+                  'scores': torch.tensor([b[5] for b in result], dtype=torch.float32),
+                  'labels': torch.tensor([b[4] for b in result], dtype=torch.int64)}],
+                [{'masks': torch.from_numpy(gt_masks),
+                  'labels': torch.tensor([a['category_id'] for a in gt_anns], dtype=torch.int64)}])
 
     ground_truth_map = []
     predictions_map = []
@@ -332,12 +336,29 @@ def generate_results(root, fold, model, model_name, save_imgs):
     num_classes = len(classes_dict)
     precision, recall, fscore = compute_metrics(predict_list, ground_truth_list, num_classes=num_classes)
 
-    return mAP.item(), mAP50.item(), mAP75.item(), mae.item(), rmse.item(), precision, recall, fscore, r.item()
+    resultados = (mAP.item(), mAP50.item(), mAP75.item(), mae.item(), rmse.item(), precision, recall, fscore, r.item())
+    if not return_segm:
+        return resultados
+    segm = None
+    if segm_metric is not None:
+        m = segm_metric.compute()
+        segm = {'mAP': m['map'].item(), 'mAP50': m['map_50'].item(), 'mAP75': m['map_75'].item(),
+                'mAP_small': m['map_small'].item()}
+    return resultados + (segm,)
 
 def create_csv(selected_model, fold, root, model_path, save_imgs):
     """Cria um arquivo CSV com os resultados das métricas."""
     try:
-        mAP, mAP50, mAP75, MAE, RMSE, precision, recall, fscore, r = generate_results(root, fold, model_path, selected_model, save_imgs)
+        mAP, mAP50, mAP75, MAE, RMSE, precision, recall, fscore, r, segm = generate_results(
+            root, fold, model_path, selected_model, save_imgs, return_segm=True)
+        if segm is not None:
+            segm_path = os.path.join('..', 'results', 'results_segm.csv')
+            novo = not os.path.isfile(segm_path)
+            with open(segm_path, mode="a", newline="") as fs:
+                writer_segm = csv.writer(fs)
+                if novo:
+                    writer_segm.writerow(["ml", "fold", "mask_mAP", "mask_mAP50", "mask_mAP75", "mask_mAP_small"])
+                writer_segm.writerow([selected_model, fold, segm['mAP'], segm['mAP50'], segm['mAP75'], segm['mAP_small']])
         results_path = os.path.join('..', 'results', 'results.csv')
         file_exists = os.path.isfile(results_path)
         dir_path = os.path.dirname(results_path)

@@ -123,6 +123,60 @@ python main.py
 
 Os resultados serão salvos na pasta `results/`.
 
+## Modelos de segmentação e detectores atualizados
+
+Quatro modelos novos, pensados para objetos muito pequenos (ex.: insetos em fatias de 640 px). Os três primeiros fazem **segmentação por instância** e também devolvem caixas; o Faster R-CNN v2 só detecta.
+
+| Nome no `--models` | Modelo | Tarefa | Pesos salvos em `model_checkpoints/fold_N/` | Configuração |
+| --- | --- | --- | --- | --- |
+| `YOLO26` | YOLO26-seg (Ultralytics) | máscara + caixa | `YOLO26/weights/best.pt` | `src/Detectors/YOLO26/config.py` |
+| `RFDETR` | RF-DETR-Seg (Roboflow) | máscara + caixa | `RFDETR/checkpoint_best_total.pth` | `src/Detectors/RFDETR/config.py` |
+| `MaskRCNN` | Mask R-CNN ResNet50-FPN v2 (torchvision) | máscara + caixa | `MaskRCNN/best.pth` | `src/Detectors/TorchvisionV2/config.py` |
+| `FasterV2` | Faster R-CNN ResNet50-FPN v2 (torchvision) | caixa | `FasterV2/best.pth` | `src/Detectors/TorchvisionV2/config.py` |
+
+### Instalação
+
+Além das dependências do projeto:
+
+```sh
+pip install "ultralytics>=8.4" "rfdetr[train,loggers,augment]" pycocotools torchmetrics
+```
+
+O RF-DETR exige uma versão nova do `supervision`; por isso o `DetectionsYolov8.py` deixou de depender do `supervision` 0.1.0 (a saída do YOLOv8 não mudou).
+
+### Dataset
+
+O mesmo de sempre: `dataset/all/train/_annotations.coco.json` + imagens, e as dobras geradas pelo `utils/geraDobras.py`. Para os modelos de segmentação, as anotações precisam ter o campo `segmentation` (polígonos ou RLE). Anotações só com caixa continuam funcionando: a caixa vira um retângulo de máscara.
+
+Cada modelo monta sozinho o formato de que precisa a partir das dobras (YOLO-seg ou pastas Roboflow-COCO) e apaga a cópia temporária ao terminar. Os ids de categoria do COCO são preservados nas predições.
+
+### Execução
+
+No `main.py`, coloque `APENAS_TESTE = False` para treinar e rode:
+
+```sh
+cd src
+python main.py --models YOLO26 RFDETR MaskRCNN FasterV2
+```
+
+Cada treino roda em um processo separado (funciona no Windows sem o guarda `__main__` no `main.py`).
+
+### Resultados
+
+- `results/results.csv`: métricas de **caixa** de todos os modelos (mesmo formato de antes).
+- `results/results_segm.csv`: métricas de **máscara** (`mask_mAP`, `mask_mAP50`, `mask_mAP75`, `mask_mAP_small`) dos modelos que segmentam.
+
+As duas tabelas são calculadas pelo mesmo código (torchmetrics) para todos os modelos. Para comparar modelos, use esses números e não os do log da Ultralytics: a Ultralytics calcula o mAP de máscara em resolução reduzida, o que penaliza objetos de poucos pixels.
+
+Atenção: o `LIMIAR_THRESHOLD = 0.2` do `ResultsDetections.py` descarta predições abaixo desse score **antes** do cálculo do mAP. Isso subestima o mAP, sobretudo de modelos pouco treinados; para o mAP padrão do COCO, use um limiar próximo de 0,001–0,05.
+
+### Ajustes para objetos pequenos
+
+- **YOLO26 com cabeça P2:** no `YOLO26/config.py`, descomente `MODEL = 'Detectors/YOLO26/yolo26s-seg-p2.yaml'` e `PRETRAINED = 'yolo26s-seg.pt'`. O `.yaml` foi gerado a partir do `yolo26-p2.yaml` da Ultralytics com a cabeça de segmentação.
+- **RF-DETR:** `RESOLUTION = 624` (a nativa do Seg-Small é 384, que encolheria os insetos). Precisa ser múltiplo de 24 (12 no Nano).
+- **Faster/Mask R-CNN:** `MIN_SIZE = 800` amplia as fatias de 640 px em 1,25x.
+- Todos usam flip vertical e horizontal.
+
 ## Adição de Novos Modelos
 
 ### 1. Estrutura de Pastas
