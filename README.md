@@ -123,6 +123,12 @@ python main.py
 
 Os resultados serão salvos na pasta `results/`.
 
+## Protocolo com fatias (fotos de alta resolução)
+
+Para fotos grandes com objetos muito pequenos, há um protocolo completo em [`docs/PROTOCOLO_TREINO.md`](docs/PROTOCOLO_TREINO.md): dobras por foto, fatias de 640 px com 20% de sobreposição, mineração de negativos, resolução igual entre os modelos, avaliação na foto inteira (`results/results_foto_inteira.csv`) e registro das predições por época. Para rodar no Google Colab, use [`notebooks/colab_protocolo.ipynb`](notebooks/colab_protocolo.ipynb).
+
+Scripts novos em `utils/`: `geraFatias.py`, `mineraNegativos.py` e `desenhaEpoca.py`. O `geraDobras.py` ganhou a opção `-seed`. O `main.py` aceita `--treinar` e `--continuar` (retoma após a sessão cair).
+
 ## Modelos de segmentação e detectores atualizados
 
 Quatro modelos novos, pensados para objetos muito pequenos (ex.: insetos em fatias de 640 px). Os três primeiros fazem **segmentação por instância** e também devolvem caixas; o Faster R-CNN v2 só detecta.
@@ -173,9 +179,8 @@ Atenção: o `LIMIAR_THRESHOLD = 0.2` do `ResultsDetections.py` descarta prediç
 ### Ajustes para objetos pequenos
 
 - **YOLO26 com cabeça P2:** no `YOLO26/config.py`, descomente `MODEL = 'Detectors/YOLO26/yolo26s-seg-p2.yaml'` e `PRETRAINED = 'yolo26s-seg.pt'`. O `.yaml` foi gerado a partir do `yolo26-p2.yaml` da Ultralytics com a cabeça de segmentação.
-- **RF-DETR:** `RESOLUTION = 624` (a nativa do Seg-Small é 384, que encolheria os insetos). Precisa ser múltiplo de 24 (12 no Nano).
-- **Faster/Mask R-CNN:** `MIN_SIZE = 800` amplia as fatias de 640 px em 1,25x.
-- Todos usam flip vertical e horizontal.
+- **Resolução igual nos quatro modelos (~640):** YOLO26 em 640, RF-DETR em 648 (múltiplo de 24; a nativa do Seg-Small é 384, que encolheria os insetos) e Faster/Mask R-CNN com menor lado 640. Para a ablação de resolução, o torchvision usa 800 por padrão.
+- Todos usam flip vertical e horizontal e variação leve de cor.
 
 ## Adição de Novos Modelos
 

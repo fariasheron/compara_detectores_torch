@@ -24,6 +24,9 @@ if SRC not in sys.path:
 
 from Detectors.TorchvisionV2 import config  # noqa: E402
 from Detectors.TorchvisionV2.model import build_model  # noqa: E402
+from Detectors.TorchvisionV2.inference import prediz  # noqa: E402
+from Detectors.common import config_protocolo as CP  # noqa: E402
+from Detectors.common.registro_epocas import RegistroEpocas  # noqa: E402
 from Detectors.common.dataset_utils import (  # noqa: E402
     IMAGES_DIR, ann_to_mask, fold_json_path, group_annotations, image_size, load_json,
     num_classes_torchvision,
@@ -71,7 +74,18 @@ class CocoFoldDataset(Dataset):
 
         if self.train:
             image, target = self._flip(image, target, w, h)
+            if random.random() < config.COR_P:
+                image = self._cor(image)
         return image, target
+
+    _jitter = None
+
+    @classmethod
+    def _cor(cls, image):
+        if cls._jitter is None:
+            from torchvision.transforms import ColorJitter
+            cls._jitter = ColorJitter(**config.COR)
+        return cls._jitter(image).clamp(0, 1)
 
     @staticmethod
     def _flip(image, target, w, h):
@@ -145,8 +159,20 @@ def main():
         return 0.5 * (1 + math.cos(math.pi * (it - warmup) / max(1, total_iters - warmup)))
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
 
-    best_map, sem_melhora = -1.0, 0
-    for epoch in range(args.epochs):
+    registro = RegistroEpocas(args.fold, args.out)
+    best_map, sem_melhora, inicio = -1.0, 0, 0
+    retomada = os.path.join(args.out, 'retomada.pth')
+    if os.path.exists(retomada):  # treino interrompido (ex.: sessão do Colab caiu)
+        estado = torch.load(retomada, map_location=device)
+        model.load_state_dict(estado['model'])
+        optimizer.load_state_dict(estado['optimizer'])
+        scheduler.load_state_dict(estado['scheduler'])
+        best_map, sem_melhora, inicio = estado['best_map'], estado['sem_melhora'], estado['epoch'] + 1
+        if registro.ativo:
+            registro.melhor = best_map
+        print(f"Retomando da época {inicio + 1}")
+
+    for epoch in range(inicio, args.epochs):
         model.train()
         soma = 0.0
         for images, targets in train_loader:
@@ -169,9 +195,18 @@ def main():
             torch.save(model.state_dict(), os.path.join(args.out, 'best.pth'))
         else:
             sem_melhora += 1
-            if sem_melhora >= config.PATIENCE:
-                print(f"Sem melhora por {config.PATIENCE} épocas; parando.")
-                break
+        torch.save({'model': model.state_dict(), 'optimizer': optimizer.state_dict(),
+                    'scheduler': scheduler.state_dict(), 'epoch': epoch, 'best_map': best_map,
+                    'sem_melhora': sem_melhora}, retomada)
+        # o registro vem depois de salvar: se a sessão cair aqui, a época não se perde
+        registro.registrar(epoch + 1, lambda f: prediz(model, args.arch, f, CP.REGISTRO_LIMIAR_JSON),
+                           metrica=val_map)
+        if sem_melhora >= config.PATIENCE:
+            print(f"Sem melhora por {config.PATIENCE} épocas; parando.")
+            break
+    registro.finalizar()
+    if os.path.exists(retomada):
+        os.remove(retomada)  # o treino terminou; best.pth e last.pth bastam
     print(f"Treino {args.arch} concluído. Melhor mAP50-95 de validação: {best_map:.4f}")
 
 

@@ -26,3 +26,9 @@ SINGLE_CLS = False  # True se o dataset tiver uma classe só
 FLIPUD = 0.5
 FLIPLR = 0.5
 MOSAIC = 1.0
+# Escala moderada: o padrão (0.5) pode encolher os insetos pela metade
+SCALE = 0.2
+# Cor próxima da usada nos outros modelos (o padrão da Ultralytics é s=0.7, v=0.4)
+HSV_H = 0.015
+HSV_S = 0.2
+HSV_V = 0.2

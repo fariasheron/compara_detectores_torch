@@ -5,11 +5,11 @@
 # (XLarge e 2XLarge têm licença PML 1.0, as demais Apache 2.0).
 SIZE = 'Small'
 
-# Resolução de entrada. A nativa do Seg-Small é 384 px, o que reduziria um
-# inseto de 40 px numa fatia de 640 px para ~24 px. 624 fica perto de 640 e é
-# múltiplo de 24 (exigência dos modelos Seg; o Nano usa múltiplos de 12).
-# Use None para manter a resolução nativa (mais rápido, menos memória).
-RESOLUTION = 624
+# Resolução de entrada. Fica igual nos quatro modelos (~640, o tamanho da
+# fatia) para a comparação isolar a arquitetura. Os modelos Seg exigem múltiplo
+# de 24 (o Nano, de 12): 648 é o mais perto de 640. A nativa do Seg-Small é 384,
+# que encolheria os insetos; use None só para testar a resolução nativa.
+RESOLUTION = 648
 
 EPOCHS = 100
 BATCH_SIZE = 4           # A Roboflow recomenda lote menor + acumulação para o Seg
@@ -24,4 +24,6 @@ NUM_WORKERS = 2
 AUG_CONFIG = {
     'HorizontalFlip': {'p': 0.5},
     'VerticalFlip': {'p': 0.5},
+    # Mesma variação de cor usada no Faster/Mask R-CNN (TorchvisionV2/config.py)
+    'ColorJitter': {'brightness': 0.2, 'contrast': 0.2, 'saturation': 0.2, 'hue': 0.015, 'p': 0.5},
 }

@@ -13,20 +13,48 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config  # noqa: E402
 
+SRC = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+if SRC not in sys.path:
+    sys.path.insert(1, SRC)
+
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--data', required=True)
     ap.add_argument('--out', required=True, help='Pasta final do modelo (ex.: model_checkpoints/fold_1/YOLO26)')
     ap.add_argument('--epochs', type=int, default=config.EPOCHS)
+    ap.add_argument('--fold', help='Dobra (fold_N), para o registro por época')
+    ap.add_argument('--resume', help='last.pt de um treino interrompido')
     args = ap.parse_args()
 
     from ultralytics import YOLO
 
     out = os.path.abspath(args.out)
-    model = YOLO(config.MODEL)
-    if config.PRETRAINED:  # usado pela variante P2 (.yaml), que não tem pesos próprios
+    model = YOLO(args.resume or config.MODEL)
+    if config.PRETRAINED and not args.resume:  # usado pela variante P2 (.yaml), que não tem pesos próprios
         model.load(config.PRETRAINED)
+
+    if args.fold:  # registro das predições por época (ver Detectors/common/registro_epocas.py)
+        from Detectors.YOLO26.inference import prediz
+        from Detectors.common import config_protocolo as CP
+        from Detectors.common.registro_epocas import RegistroEpocas
+        registro = RegistroEpocas(args.fold, out)
+
+        def ao_fim_da_epoca(trainer):
+            if trainer.last.exists():
+                atual = YOLO(str(trainer.last))
+                fitness = float(trainer.fitness) if trainer.fitness is not None else None
+                registro.registrar(trainer.epoch + 1, lambda f: prediz(atual, f, CP.REGISTRO_LIMIAR_JSON),
+                                   metrica=fitness)
+
+        # on_model_save roda só dentro do laço de treino, logo após salvar last.pt
+        # (on_fit_epoch_end também roda na validação final, com o best.pt)
+        model.add_callback('on_model_save', ao_fim_da_epoca)
+        model.add_callback('on_train_end', lambda trainer: registro.finalizar())
+    if args.resume:  # continua com os mesmos argumentos salvos no checkpoint
+        model.train(resume=True)
+        return
+
     model.train(
         data=args.data,
         task='segment',
@@ -42,6 +70,10 @@ def main():
         flipud=config.FLIPUD,
         fliplr=config.FLIPLR,
         mosaic=config.MOSAIC,
+        scale=config.SCALE,
+        hsv_h=config.HSV_H,
+        hsv_s=config.HSV_S,
+        hsv_v=config.HSV_V,
         project=os.path.dirname(out),
         name=os.path.basename(out),
         exist_ok=True,

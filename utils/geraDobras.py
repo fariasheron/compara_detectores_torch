@@ -24,6 +24,8 @@ parser.add_argument('-valperc', default='0.3',dest='valperc', type=float,
                     help="Percentual a ser usado para validação durante o treinamento",required=False)
 parser.add_argument('--having-annotations', dest='having_annotations', action='store_true',
                     help='Ignora imagens que não tenham nenhuma anotação')
+parser.add_argument('-seed', dest='seed', type=int, default=None,
+                    help='Semente do sorteio (use um valor fixo para repetir as mesmas dobras)')
 
 args = parser.parse_args()
 
@@ -61,8 +63,8 @@ def geraUma(args):
             os.remove(f)
 
         # Divide entre treino, validação e teste
-        images_train, images_test = train_test_split(images, test_size=0.2)
-        images_train, images_val = train_test_split(images_train, test_size=args.valperc)
+        images_train, images_test = train_test_split(images, test_size=0.2, random_state=args.seed)
+        images_train, images_val = train_test_split(images_train, test_size=args.valperc, random_state=args.seed)
 
         # Salva os arquivos resultantes
         save_coco(os.path.join(args.json, 'fold_1_train.json'), info, licenses, images_train, filter_annotations(annotations, images_train), categories)
@@ -109,7 +111,7 @@ def main(args):
             # Crias as dobras 
             folds=[]
             for i in range(0,args.folds-1):
-                images, z = train_test_split(images, test_size=qtd_teste)
+                images, z = train_test_split(images, test_size=qtd_teste, random_state=None if args.seed is None else args.seed + i)
                 folds.append(z)
             folds.append(images)
             
@@ -125,7 +127,7 @@ def main(args):
                         xy=xy+folds[j]
 
                 # Aqui xy está sendo dividido entre treino e validação
-                x, y = train_test_split(xy, test_size=args.valperc)
+                x, y = train_test_split(xy, test_size=args.valperc, random_state=None if args.seed is None else args.seed + 100 + i)
 
                 arq_treino=args.json+'fold_'+str(i+1)+'_train.json'
                 arq_val=args.json+'fold_'+str(i+1)+'_val.json'

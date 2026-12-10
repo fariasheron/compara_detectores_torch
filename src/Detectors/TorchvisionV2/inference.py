@@ -21,13 +21,19 @@ def _load(arch, model_path):
     return _cache[key]
 
 
-@torch.no_grad()
 def resultTorchvisionV2(arch, frame, model_path, threshold):
     """Predição de uma imagem (BGR). Mesmo formato de saída do YOLO26;
     'masks' é None para o Faster R-CNN."""
-    model = _load(arch, model_path)
+    return prediz(_load(arch, model_path), arch, frame, threshold)
+
+
+@torch.no_grad()
+def prediz(model, arch, frame, threshold):
+    """Predição com um modelo já carregado (usado também durante o treino)."""
+    model.eval()
+    device = next(model.parameters()).device
     rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-    tensor = torch.from_numpy(rgb).permute(2, 0, 1).float().div(255.0).to(DEVICE)
+    tensor = torch.from_numpy(rgb).permute(2, 0, 1).float().div(255.0).to(device)
     out = model([tensor])[0]
 
     keep = (out['scores'] > threshold).cpu().numpy()

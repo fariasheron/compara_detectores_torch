@@ -19,7 +19,11 @@ def resultYOLO26(frame, model_path, threshold):
     Devolve {'boxes': [[x, y, w, h, category_id, score], ...],
              'masks': array bool (N, H, W)}.
     """
-    model = _load(model_path)
+    return prediz(_load(model_path), frame, threshold)
+
+
+def prediz(model, frame, threshold):
+    """Predição com um YOLO já carregado (usado também durante o treino)."""
     ids = used_category_ids()
     r = model.predict(frame, conf=threshold, retina_masks=True, verbose=False)[0]
 
