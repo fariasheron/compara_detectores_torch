@@ -145,7 +145,7 @@ Quatro modelos novos, pensados para objetos muito pequenos (ex.: insetos em fati
 Além das dependências do projeto:
 
 ```sh
-pip install "ultralytics>=8.4" "rfdetr[train,loggers,augment]" pycocotools torchmetrics
+pip install "ultralytics==8.4.233" "rfdetr[train,loggers,augment]==1.13.1" pycocotools torchmetrics
 ```
 
 O RF-DETR exige uma versão nova do `supervision`; por isso o `DetectionsYolov8.py` deixou de depender do `supervision` 0.1.0 (a saída do YOLOv8 não mudou).
