@@ -4,8 +4,9 @@
     python Detectors/TorchvisionV2/train.py --arch mask   --fold fold_1 --out <pasta>
 
 Lê as imagens direto de dataset/all/train e as anotações de filesJSON (não
-copia arquivos). O melhor modelo é escolhido pelo mAP50-95 de caixa na
-validação e salvo em <out>/best.pth; o último fica em <out>/last.pth.
+copia arquivos). O melhor modelo é escolhido pelo mAP50-95 na validação (de
+máscara no Mask R-CNN, de caixa no Faster R-CNN) e salvo em <out>/best.pth;
+o último fica em <out>/last.pth.
 """
 import argparse
 import math
@@ -110,21 +111,37 @@ def collate(batch):
     return tuple(zip(*batch))
 
 
+def fixa_semente(semente):
+    random.seed(semente)
+    np.random.seed(semente)
+    torch.manual_seed(semente)
+    torch.cuda.manual_seed_all(semente)
+
+
 @torch.no_grad()
-def evaluate_map(model, loader, device):
+def evaluate_map(model, loader, device, with_masks):
+    """(mAP50-95 de caixa, mAP50-95 de máscara ou None) no conjunto do loader."""
     from torchmetrics.detection.mean_ap import MeanAveragePrecision
     model.eval()
-    metric = MeanAveragePrecision(iou_type='bbox')
+    metric = MeanAveragePrecision(iou_type=['bbox', 'segm'] if with_masks else 'bbox')
     for images, targets in loader:
         outputs = model([i.to(device) for i in images])
         preds, gts = [], []
         for o, t in zip(outputs, targets):
             keep = o['scores'] >= config.VAL_SCORE_THRESHOLD
-            preds.append({'boxes': o['boxes'][keep].cpu(), 'scores': o['scores'][keep].cpu(),
-                          'labels': o['labels'][keep].cpu()})
-            gts.append({'boxes': t['boxes'], 'labels': t['labels']})
+            pred = {'boxes': o['boxes'][keep].cpu(), 'scores': o['scores'][keep].cpu(),
+                    'labels': o['labels'][keep].cpu()}
+            gt = {'boxes': t['boxes'], 'labels': t['labels']}
+            if with_masks:
+                pred['masks'] = (o['masks'][keep][:, 0] > 0.5).cpu()
+                gt['masks'] = t['masks'].bool()
+            preds.append(pred)
+            gts.append(gt)
         metric.update(preds, gts)
-    return metric.compute()['map'].item()
+    res = metric.compute()
+    if with_masks:
+        return res['bbox_map'].item(), res['segm_map'].item()
+    return res['map'].item(), None
 
 
 def main():
@@ -138,19 +155,23 @@ def main():
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     with_masks = args.arch == 'mask'
     os.makedirs(args.out, exist_ok=True)
+    fixa_semente(CP.SEMENTE)
 
     train_ds = CocoFoldDataset(args.fold, 'train', with_masks, train=True)
-    val_ds = CocoFoldDataset(args.fold, 'val', False, train=False)
+    val_ds = CocoFoldDataset(args.fold, 'val', with_masks, train=False)
+    gerador = torch.Generator().manual_seed(CP.SEMENTE)  # ordem dos lotes e semente dos workers
     train_loader = DataLoader(train_ds, batch_size=config.BATCH_SIZE, shuffle=True,
-                              num_workers=config.NUM_WORKERS, collate_fn=collate)
+                              num_workers=config.NUM_WORKERS, collate_fn=collate, generator=gerador)
     val_loader = DataLoader(val_ds, batch_size=config.BATCH_SIZE, shuffle=False,
                             num_workers=config.NUM_WORKERS, collate_fn=collate)
 
-    model = build_model(args.arch, num_classes_torchvision(), config.MIN_SIZE, config.MAX_SIZE).to(device)
+    model = build_model(args.arch, num_classes_torchvision(), config.MIN_SIZE, config.MAX_SIZE,
+                        score_thresh=CP.LIMIAR_SCORE_MAP).to(device)
     params = [p for p in model.parameters() if p.requires_grad]
     optimizer = torch.optim.SGD(params, lr=config.LR, momentum=config.MOMENTUM,
                                 weight_decay=config.WEIGHT_DECAY)
-    total_iters = max(1, args.epochs * len(train_loader))
+    acum = config.GRAD_ACCUM_STEPS
+    total_iters = max(1, args.epochs * math.ceil(len(train_loader) / acum))  # atualizações do otimizador
     warmup = min(config.WARMUP_ITERS, total_iters // 5)
 
     def lr_lambda(it):  # aquecimento linear + decaimento cosseno
@@ -170,25 +191,31 @@ def main():
         best_map, sem_melhora, inicio = estado['best_map'], estado['sem_melhora'], estado['epoch'] + 1
         if registro.ativo:
             registro.melhor = best_map
+        gerador.manual_seed(CP.SEMENTE + inicio)  # não repete a ordem das primeiras épocas
         print(f"Retomando da época {inicio + 1}")
 
     for epoch in range(inicio, args.epochs):
         model.train()
         soma = 0.0
-        for images, targets in train_loader:
-            images = [i.to(device) for i in images]
+        optimizer.zero_grad()
+        for i, (images, targets) in enumerate(train_loader):
+            images = [im.to(device) for im in images]
             targets = [{k: (v.to(device) if torch.is_tensor(v) else v) for k, v in t.items()}
                        for t in targets]
             loss = sum(model(images, targets).values())
-            optimizer.zero_grad()
-            loss.backward()
-            optimizer.step()
-            scheduler.step()
+            no_grupo = min(acum, len(train_loader) - (i // acum) * acum)  # o último grupo pode ser menor
+            (loss / no_grupo).backward()
+            if (i + 1) % acum == 0 or (i + 1) == len(train_loader):
+                optimizer.step()
+                scheduler.step()
+                optimizer.zero_grad()
             soma += loss.item()
 
-        val_map = evaluate_map(model, val_loader, device)
+        map_caixa, map_mascara = evaluate_map(model, val_loader, device, with_masks)
+        val_map = map_mascara if with_masks else map_caixa  # critério do melhor modelo e da parada
         print(f"[{args.arch}] época {epoch + 1}/{args.epochs}  loss {soma / max(1, len(train_loader)):.4f}  "
-              f"mAP50-95 val {val_map:.4f}", flush=True)
+              f"mAP50-95 val caixa {map_caixa:.4f}"
+              + (f"  máscara {map_mascara:.4f}" if with_masks else ""), flush=True)
         torch.save(model.state_dict(), os.path.join(args.out, 'last.pth'))
         if val_map > best_map:
             best_map, sem_melhora = val_map, 0

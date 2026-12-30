@@ -4,6 +4,7 @@ import torch
 
 from Detectors.TorchvisionV2 import config
 from Detectors.TorchvisionV2.model import build_model
+from Detectors.common.config_protocolo import LIMIAR_SCORE_MAP
 from Detectors.common.dataset_utils import num_classes_torchvision
 
 DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -13,7 +14,8 @@ _cache = {}
 def _load(arch, model_path):
     key = (arch, model_path)
     if key not in _cache:
-        model = build_model(arch, num_classes_torchvision(), config.MIN_SIZE, config.MAX_SIZE, pretrained=False)
+        model = build_model(arch, num_classes_torchvision(), config.MIN_SIZE, config.MAX_SIZE, pretrained=False,
+                            score_thresh=LIMIAR_SCORE_MAP)
         model.load_state_dict(torch.load(model_path, map_location=DEVICE))
         model.to(DEVICE).eval()
         _cache.clear()

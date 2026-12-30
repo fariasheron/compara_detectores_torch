@@ -4,7 +4,7 @@ Protocolo para detectar e segmentar insetos pequenos (30–50 px) em fotos de al
 
 ## 1. Divisão dos dados: por foto, antes de fatiar
 
-- As dobras são sorteadas **por foto** (`utils/geraDobras.py`, com semente fixa) e só depois cada foto é fatiada. Assim, fatias da mesma foto nunca ficam em treino e teste ao mesmo tempo. O `geraFatias.py` confere isso e para se encontrar uma foto em dois conjuntos.
+- As dobras são sorteadas **por foto** (`utils/geraDobras.py`, com semente fixa e `-valperc 0.25`, que dá 60% treino, 20% validação e 20% teste) e só depois cada foto é fatiada. Assim, fatias da mesma foto nunca ficam em treino e teste ao mesmo tempo. O `geraFatias.py` confere isso e para se encontrar uma foto em dois conjuntos.
 - Se várias fotos forem da mesma planta ou do mesmo dia, o ideal é mantê-las na mesma dobra (o `geraDobras.py` ainda não faz isso; precisa de metadados de origem).
 - As mesmas 5 dobras servem para todos os modelos, o que permite os testes estatísticos entre modelos.
 
@@ -32,9 +32,12 @@ Validação e teste sempre têm **todas** as fatias.
 | Flip horizontal e vertical | sim | sim | sim | sim |
 | Variação de cor | HSV leve (h 0,015, s 0,2, v 0,2) | ColorJitter 0,2 / hue 0,015 | ColorJitter 0,2 / hue 0,015 | ColorJitter 0,2 / hue 0,015 |
 | Escala | ±20% (+ mosaic) | padrão do RF-DETR | — | — |
-| Parada | paciência no mAP de validação | paciência no mAP de validação | paciência no mAP50-95 de validação | idem |
+| Lote efetivo | 16 | 4 × 4 = 16 | 4 × 4 = 16 (acumulado) | 4 × 4 = 16 (acumulado) |
+| Melhor modelo e parada (mAP50-95 na validação) | máscara | máscara | máscara | caixa |
 
-Diferenças que ficam (documentar no artigo): o mosaic e o multi-escala são próprios de cada biblioteca. A resolução maior (ex.: menor lado 800 no torchvision) entra só como ablação.
+A Ultralytics escolheria o melhor YOLO26 pela soma de caixa e máscara; o `train.py` troca esse critério pelo de máscara.
+
+Diferenças que ficam (documentar no artigo): o mosaic e o multi-escala são próprios de cada biblioteca; no Mask e no Faster R-CNN, a normalização por lote (BatchNorm) continua vendo 4 imagens por vez. A resolução maior (ex.: menor lado 800 no torchvision) entra só como ablação.
 
 ## 5. Ablações sugeridas
 
@@ -45,9 +48,10 @@ Diferenças que ficam (documentar no artigo): o mosaic e o multi-escala são pr�
 ## 6. Avaliação
 
 - **Métrica principal na foto inteira** (`Detectors/common/avaliacao_foto.py`): a foto de teste é fatiada como no treino, o modelo roda em cada fatia e as predições são juntadas (greedy NMM: partes de um mesmo inseto em fatias vizinhas viram uma só, caixas e máscaras unidas). Métricas pelo pycocotools contra as anotações da foto, com **caixas do ground truth derivadas das máscaras** (as caixas originais são folgadas).
-- Limiar de score **0,01** para o mAP (o 0,2 do `ResultsDetections.py` antigo subestima o mAP). Contagem (MAE, RMSE) com limiar 0,3.
-- Relatar: box e mask mAP, mAP50, mAP75, AP de objetos pequenos e médios, MAE/RMSE da contagem e **ms por foto** (fatiar + predizer + juntar).
-- Saída: `results/results_foto_inteira.csv`. As métricas por fatia (`results.csv`, `results_segm.csv`) ficam como complemento.
+- Limiar de score **0,01** para o mAP, inclusive nos R-CNN (o padrão do torchvision é 0,05; o 0,2 do `ResultsDetections.py` antigo subestima o mAP).
+- **Contagem** (MAE, RMSE, F1): o limiar de score é escolhido em cada dobra, para cada modelo, como o de maior F1 de contagem nas fotos de **validação**, e só então aplicado às de teste (Genaev et al. 2026).
+- Relatar: box e mask mAP, mAP50, mAP75, AP de objetos pequenos e médios, MAE/RMSE/F1 da contagem e **ms por foto** (fatiar + predizer + juntar).
+- Saída: `results/results_foto_inteira.csv` (com o limiar usado) e `results/contagem_foto_inteira.csv` (real e predito por foto, para testes pareados). As métricas por fatia (`results.csv`, `results_segm.csv`) ficam como complemento.
 - Não use o mAP de máscara do log da Ultralytics para comparar modelos: ele é calculado em resolução reduzida e penaliza objetos de poucos pixels.
 
 ## 7. Registro por época
@@ -62,14 +66,14 @@ Em `model_checkpoints/fold_N/<modelo>/registro_epocas/`:
 
 ## 8. Reprodutibilidade
 
-- Semente fixa (`SEMENTE = 42`) nas dobras, no sorteio de fatias vazias e no subconjunto do registro.
+- Semente fixa (`SEMENTE = 42`) nas dobras, no sorteio de fatias vazias, no subconjunto do registro e no treino dos quatro modelos. Em GPU ainda pode haver pequenas diferenças entre execuções.
 - Anotar as versões de `torch`, `ultralytics`, `rfdetr` e `torchvision` usadas (o notebook do Colab imprime).
 
 ## 9. Ordem de execução
 
 ```sh
 cd utils
-python geraDobras.py -annotations ../dataset/fotos/train/_annotations.coco.json -json ../dataset/fotos/filesJSON/ -folds 5 -seed 42
+python geraDobras.py -annotations ../dataset/fotos/train/_annotations.coco.json -json ../dataset/fotos/filesJSON/ -folds 5 -seed 42 -valperc 0.25
 python geraFatias.py -y
 
 cd ../src

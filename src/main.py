@@ -168,7 +168,8 @@ if GeraRult and not CONTINUE:
     print_to_file('ml,fold,mAP,mAP50,mAP75,MAE,RMSE,r,precision,recall,fscore','../results/results.csv','w')
     print_to_file('ml,fold,groundtruth,predicted,TP,FP,dif,fileName','../results/counting.csv','w')# Inicia o arquivo de Results
     # results_segm.csv e results_foto_inteira.csv são criados com cabeçalho na primeira escrita
-    for _arq in ('../results/results_segm.csv', '../results/results_foto_inteira.csv'):
+    for _arq in ('../results/results_segm.csv', '../results/results_foto_inteira.csv',
+                 '../results/contagem_foto_inteira.csv'):
         if os.path.exists(_arq):
             os.remove(_arq)
 

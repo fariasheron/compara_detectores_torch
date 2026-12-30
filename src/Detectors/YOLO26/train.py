@@ -18,6 +18,16 @@ if SRC not in sys.path:
     sys.path.insert(1, SRC)
 
 
+def escolhe_melhor_pela_mascara():
+    """A Ultralytics escolhe o melhor modelo (e para o treino) pela soma do
+    mAP50-95 de caixa com o de máscara. Aqui fica só o de máscara, o mesmo
+    critério do RF-DETR-Seg e do Mask R-CNN."""
+    from ultralytics.utils.metrics import SegmentMetrics
+    assert isinstance(getattr(SegmentMetrics, 'fitness', None), property), \
+        "A Ultralytics mudou o cálculo do fitness; use a versão fixada em Bibliotecas.yml"
+    SegmentMetrics.fitness = property(lambda self: self.seg.fitness())
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--data', required=True)
@@ -29,6 +39,9 @@ def main():
 
     from ultralytics import YOLO
 
+    from Detectors.common import config_protocolo as CP
+    escolhe_melhor_pela_mascara()
+
     out = os.path.abspath(args.out)
     model = YOLO(args.resume or config.MODEL)
     if config.PRETRAINED and not args.resume:  # usado pela variante P2 (.yaml), que não tem pesos próprios
@@ -36,7 +49,6 @@ def main():
 
     if args.fold:  # registro das predições por época (ver Detectors/common/registro_epocas.py)
         from Detectors.YOLO26.inference import prediz
-        from Detectors.common import config_protocolo as CP
         from Detectors.common.registro_epocas import RegistroEpocas
         registro = RegistroEpocas(args.fold, out)
 
@@ -59,6 +71,7 @@ def main():
         data=args.data,
         task='segment',
         epochs=args.epochs,
+        seed=CP.SEMENTE,
         patience=config.PATIENCE,
         imgsz=config.IMGSZ,
         batch=config.BATCH,

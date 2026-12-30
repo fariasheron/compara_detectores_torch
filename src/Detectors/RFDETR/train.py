@@ -75,10 +75,13 @@ def main():
     ap.add_argument('--resume', help='Checkpoint para retomar um treino interrompido (last.ckpt)')
     args = ap.parse_args()
 
+    from Detectors.common import config_protocolo as CP
+
     kwargs = dict(
         dataset_dir=os.path.abspath(args.data),
         output_dir=os.path.abspath(args.out),
         epochs=args.epochs,
+        seed=CP.SEMENTE,
         batch_size=config.BATCH_SIZE,
         grad_accum_steps=config.GRAD_ACCUM_STEPS,
         lr=config.LR,

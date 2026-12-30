@@ -32,7 +32,9 @@ MAX_NEGATIVOS_POR_POSITIVA = 1.0
 
 # ---------------------------------------------------------------- Avaliação na foto inteira
 LIMIAR_SCORE_MAP = 0.01      # limiar baixo para o mAP (padrão COCO usa quase todas as predições)
-LIMIAR_SCORE_CONTAGEM = 0.3  # limiar para contar insetos (MAE/RMSE)
+# Limiar para contar insetos (MAE/RMSE): escolhido em cada dobra, para cada modelo,
+# como o que dá o maior F1 de contagem nas fotos de validação.
+LIMIARES_CONTAGEM = tuple(i / 100 for i in range(1, 100))
 IOS_JUNCAO = 0.5             # junta predições de fatias vizinhas se a interseção cobre >= 50% da menor
 MAX_DETECCOES_FOTO = 500
 

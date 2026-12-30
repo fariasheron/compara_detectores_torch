@@ -4,11 +4,12 @@
 EPOCHS = 50
 PATIENCE = 10            # Para se o mAP de validação não melhorar por N épocas
 BATCH_SIZE = 4
+GRAD_ACCUM_STEPS = 4     # Soma 4 lotes antes de atualizar: lote efetivo 16, como YOLO26 e RF-DETR
 NUM_WORKERS = 4          # Use 0 se o DataLoader der erro no Windows
-LR = 0.01                # SGD; com BATCH_SIZE 4. Se aumentar o lote, aumente proporcionalmente
+LR = 0.01                # SGD; para lote efetivo 16. Se mudar o lote efetivo, mude proporcionalmente
 MOMENTUM = 0.9
 WEIGHT_DECAY = 1e-4
-WARMUP_ITERS = 500       # Aquecimento linear da taxa de aprendizagem
+WARMUP_ITERS = 500       # Aquecimento linear, em atualizações do otimizador
 
 # O torchvision redimensiona a imagem para que o menor lado tenha MIN_SIZE.
 # 640 = sem redimensionar as fatias de 640 px, igual aos outros modelos (o
@@ -24,5 +25,6 @@ VFLIP = 0.5
 COR = {'brightness': 0.2, 'contrast': 0.2, 'saturation': 0.2, 'hue': 0.015}
 COR_P = 0.5
 
-# Limiar de score usado só na validação durante o treino
+# Limiar de score usado só na validação durante o treino (a avaliação final
+# usa LIMIAR_SCORE_MAP, em common/config_protocolo.py)
 VAL_SCORE_THRESHOLD = 0.05
